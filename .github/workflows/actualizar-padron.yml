@@ -2,7 +2,8 @@ name: Actualizar padrón TSE
 
 on:
   schedule:
-    - cron: '20 12 8 * *'
+    # Diario: si no hay versión nueva, el comando termina sin descargar nada.
+    - cron: '20 12 * * *'
   workflow_dispatch:
 
 permissions:
