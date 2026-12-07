@@ -100,9 +100,11 @@ BEGIN
     END LOOP;
   END IF;
   PERFORM pg_advisory_xact_lock(p_autor_id, coalesce(p_persona_id,0));
+  -- Las fichas pueden guardar el documento con guiones: se comparan solo dígitos.
   IF p_datos IS NOT NULL AND EXISTS (SELECT 1 FROM public.resenas r JOIN public.personas p ON p.id=r.persona_id
-    WHERE r.autor_id=p_autor_id AND (r.persona_id=p_persona_id OR
-      p.identificacion=regexp_replace(p_datos->>'identificacion','[^0-9]','','g'))) THEN
+    WHERE r.autor_id=p_autor_id AND (r.persona_id=p_persona_id OR (
+      regexp_replace(p_datos->>'identificacion','[^0-9]','','g')<>'' AND
+      regexp_replace(p.identificacion,'[^0-9]','','g')=regexp_replace(p_datos->>'identificacion','[^0-9]','','g')))) THEN
     RETURN QUERY SELECT false, NULL::uuid; RETURN;
   END IF;
   SELECT b.version INTO actual FROM privado.borradores_resena b
@@ -145,11 +147,11 @@ BEGIN
     -- para invalidar autosaves antiguos incluso cuando aún no había borrador.
     PERFORM pg_advisory_xact_lock(NEW.autor_id,0);
     PERFORM pg_advisory_xact_lock(NEW.autor_id,NEW.persona_id);
-    SELECT identificacion INTO documento FROM public.personas WHERE id=NEW.persona_id;
+    SELECT regexp_replace(identificacion,'[^0-9]','','g') INTO documento FROM public.personas WHERE id=NEW.persona_id;
     INSERT INTO privado.borradores_resena(autor_id,contexto,datos) VALUES(NEW.autor_id,0,NULL)
       ON CONFLICT(autor_id,contexto) DO UPDATE SET datos=NULL,version=gen_random_uuid(),actualizado_en=clock_timestamp()
-      WHERE privado.borradores_resena.datos IS NULL OR
-        regexp_replace(privado.borradores_resena.datos->>'identificacion','[^0-9]','','g')=documento;
+      WHERE privado.borradores_resena.datos IS NULL OR (documento<>'' AND
+        regexp_replace(privado.borradores_resena.datos->>'identificacion','[^0-9]','','g')=documento);
     INSERT INTO privado.borradores_resena(autor_id,contexto,datos) VALUES(NEW.autor_id,NEW.persona_id,NULL)
       ON CONFLICT(autor_id,contexto) DO UPDATE SET datos=NULL,version=gen_random_uuid(),actualizado_en=clock_timestamp();
     IF autor.rol IN ('propietario','agencia') AND NEW.creado_en >= (SELECT iniciada_en FROM privado.activacion_config WHERE id) THEN

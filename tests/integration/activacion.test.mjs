@@ -108,6 +108,20 @@ test('private drafts, transactional notices and account cohorts', { timeout: 120
     await db.query('SELECT limpiar_datos_activacion()')
     assert.equal((await db.query('SELECT datos FROM privado.borradores_resena')).rows[0].datos,null)
   })
+  await t.test('submission clears drafts whose document was typed or stored with hyphens', async () => {
+    await seed()
+    await db.query("UPDATE personas SET identificacion='1-0234-0567' WHERE id=1")
+    const initial = await save(null,{...datos,identificacion:'1-0234-0567'})
+    assert.equal(initial.guardado,true)
+    await insertReview()
+    assert.equal((await draft()).datos,null,'a hyphenated document must not leave the sent review in the form')
+    assert.equal((await save((await draft()).version,{...datos,identificacion:'102340567'})).guardado,false,
+      'an already reviewed document is rejected however it is formatted')
+    await db.query("INSERT INTO personas(identificacion,nombre,apellido1) VALUES ('SIN-DOCUMENTO','Eva','Rojas')")
+    await db.query("INSERT INTO resenas(persona_id,autor_id,comentario,estado) VALUES(3,1,$1,'borrador')",[texto])
+    const vacia = await save((await draft()).version,{...datos,identificacion:''})
+    assert.equal(vacia.guardado,true,'an empty document never matches a reviewed person without digits')
+  })
   await t.test('milestones occur once; old accounts and admins stay out; access gates searches', async () => {
     await seed()
     assert.equal((await db.query('SELECT count(*)::int n FROM privado.activacion_cuentas')).rows[0].n,2)

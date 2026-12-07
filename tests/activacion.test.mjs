@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import test from 'node:test'
 import { runtimeMocks } from './helpers/runtime-mocks.mjs'
+import { cargarTS } from './helpers/cedula-mocks.mjs'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -57,6 +58,64 @@ test('draft actions use the session author, reject invalid data and report versi
     assert.ok((await api.guardarBorradorResena(input)).error)
   }
   assert.equal(calls.length,1)
+})
+
+test('discarding a draft clears the latest saved version for the session author only',async()=>{
+  const {CamposBorrador}=load('lib/borrador-resena.ts')
+  const cargar=({activo=true,acceso=false,guardado=true,errorLectura=null}={})=>{
+    const calls=[]
+    const api=load('lib/actions/borrador-resena.ts',{
+      '@/lib/borrador-resena':{CamposBorrador},
+      '@/lib/dal':{requireUsuario:async()=>({id:7,activo}),puedeConsultar:async()=>acceso},
+      '@/lib/supabase/admin':{createAdmin:()=>({rpc:async(name,params)=>{
+        calls.push({name,params})
+        if(name==='leer_borrador_resena') return errorLectura?{data:null,error:errorLectura}:{data:[{version:'11111111-1111-4111-8111-111111111111',datos:{}}],error:null}
+        return{data:[guardado?{guardado:true,version:'22222222-2222-4222-8222-222222222222'}:{guardado:false}],error:null}
+      }})},
+    })
+    return {api,calls}
+  }
+  const ok=cargar()
+  const resultado=await ok.api.descartarBorradorResena({personaId:null})
+  assert.equal(resultado.version,'22222222-2222-4222-8222-222222222222')
+  assert.deepEqual(ok.calls.map(c=>c.name),['leer_borrador_resena','guardar_borrador_resena'])
+  assert.equal(JSON.stringify(ok.calls[1].params),JSON.stringify({p_autor_id:7,p_persona_id:null,
+    p_version:'11111111-1111-4111-8111-111111111111',p_datos:null}),'discard writes an empty draft over the latest version')
+  const cambio=cargar({guardado:false})
+  assert.match((await cambio.api.descartarBorradorResena({personaId:null})).error,/Intente de nuevo/)
+  const falla=cargar({errorLectura:new Error('timeout')})
+  assert.ok((await falla.api.descartarBorradorResena({personaId:null})).error)
+  assert.equal(falla.calls.length,1)
+  for(const [config,input] of [[{activo:false},{personaId:null}],[{},{personaId:3}],[{},{personaId:-1}],[{},{personaId:null,autorId:9}]]) {
+    const caso=cargar(config)
+    assert.ok((await caso.api.descartarBorradorResena(input)).error)
+    assert.equal(caso.calls.length,0)
+  }
+})
+
+test('review form offers to discard a stuck draft and confirms before deleting',()=>{
+  const {createElement}=require('react')
+  const {renderToStaticMarkup}=require('react-dom/server')
+  const {CamposBorrador,datosBorrador}=load('lib/borrador-resena.ts')
+  const hook=load('components/use-borrador-resena.ts',{
+    '@/lib/actions/borrador-resena':{guardarBorradorResena:async()=>({}),descartarBorradorResena:async()=>({})},
+    '@/lib/borrador-resena':{CamposBorrador,datosBorrador},
+  })
+  const mod=cargarTS('components/form-resena.tsx',{
+    '@/components/use-borrador-resena':hook,
+    '@/components/use-form-action':{useFormAction:()=>({estado:undefined,pendiente:false,formProps:{}})},
+    '@/components/mensaje-form':{MensajeForm:()=>null},
+    '@/components/campos-identidad':{CamposIdentidad:()=>null},
+    '@/components/protector-edicion-admin':{ProtectorEdicionAdmin:()=>null},
+    '@/lib/util':cargarTS('lib/util.ts'),
+  })
+  const datos={identificacion:'',nombre:'Ana',nombre2:'',apellido1:'Mora',apellido2:'',comentario:'Relato largo sin cédula del inquilino todavía.',anonima:true}
+  const render=borrador=>renderToStaticMarkup(createElement(mod.FormResena,{accion:async()=>undefined,personaInicial:null,enRevision:false,borrador}))
+  const atascado=render({disponible:true,version:'11111111-1111-4111-8111-111111111111',datos})
+  assert.match(atascado,/Descartar borrador y empezar de nuevo/)
+  assert.match(atascado,/type="button"[^>]*>Descartar borrador y empezar de nuevo/,'discard never submits the review')
+  assert.doesNotMatch(atascado,/Sí, descartar/,'deleting text requires a second, explicit confirmation')
+  assert.doesNotMatch(render({disponible:true,version:null,datos:null}),/Descartar borrador/,'an empty form has nothing to discard')
 })
 
 test('moderation messages have actionable links and never expose tenant data or correction notes',()=>{

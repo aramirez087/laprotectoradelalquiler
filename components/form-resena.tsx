@@ -61,13 +61,31 @@ function ErrorCampo({ nombre, mensaje }: { nombre: string; mensaje?: string }) {
   ) : null
 }
 
-export function FormResena({ personaInicial, accion, enRevision = true, primera = false, borrador }: PropsFormResena) {
+/** A discarded draft remounts the form so every field, message and autosave state starts empty. */
+export function FormResena(props: PropsFormResena) {
+  const [reinicio, setReinicio] = useState({ clave: 0, borrador: props.borrador })
+  return <ContenidoFormResena key={reinicio.clave} {...props} borrador={reinicio.borrador} descartado={reinicio.clave > 0}
+    onDescartado={version => setReinicio(anterior => ({ clave: anterior.clave + 1,
+      borrador: anterior.borrador && { ...anterior.borrador, version, datos: null } }))} />
+}
+
+function ContenidoFormResena({ personaInicial, accion, enRevision = true, primera = false, borrador, descartado, onDescartado }: PropsFormResena & {
+  descartado: boolean
+  onDescartado: (version: string | null) => void
+}) {
   const formulario = useRef<HTMLFormElement>(null)
   const draft = useBorradorResena(borrador, personaInicial?.personaId ?? null, formulario)
   const { estado, pendiente, formProps } = useFormAction(accion, { formulario, onResultado: () => draft.continuar() })
   const [comentario, setComentario] = useState(borrador?.datos?.comentario ?? '')
   const [avisoValidacion, setAvisoValidacion] = useState('')
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false)
   const bloqueada = personaInicial != null
+
+  async function descartar() {
+    const resultado = await draft.descartar()
+    if (resultado) onDescartado(resultado.version)
+    else setConfirmarDescarte(false)
+  }
 
   function errorCampo(nombre: string) {
     return estado?.campos?.[nombre]
@@ -99,9 +117,23 @@ export function FormResena({ personaInicial, accion, enRevision = true, primera 
             : draft.estado === 'guardado' ? 'Borrador guardado en su cuenta.'
               : draft.estado === 'cambios' ? 'Hay cambios por guardar.'
                 : draft.estado === 'error' || draft.estado === 'conflicto' ? draft.error
-                  : 'Su borrador se guarda automáticamente en su cuenta mientras escribe.'}</p>
+                  : descartado ? 'Borrador descartado. Puede escribir una reseña nueva.'
+                    : 'Su borrador se guarda automáticamente en su cuenta mientras escribe.'}</p>
         <p className="mt-2 text-xs text-ink-soft">Solo usted puede retomarlo. Se conserva durante 30 días desde el último guardado. Guardar no envía la reseña.</p>
-        {draft.disponible && draft.estado !== 'conflicto' && <button type="button" className="enlace-texto mt-3 min-h-11" disabled={pendiente || draft.estado === 'guardando'} onClick={() => void draft.guardar()}>Guardar borrador ahora</button>}
+        <div className="mt-3 flex flex-wrap gap-x-6">
+          {draft.disponible && draft.estado !== 'conflicto' && <button type="button" className="enlace-texto min-h-11" disabled={pendiente || draft.estado === 'guardando'} onClick={() => void draft.guardar()}>Guardar borrador ahora</button>}
+          {draft.estado !== 'listo' && !confirmarDescarte && <button type="button" className="enlace-texto min-h-11" disabled={pendiente || draft.estado === 'guardando'} onClick={() => setConfirmarDescarte(true)}>Descartar borrador y empezar de nuevo</button>}
+        </div>
+        {confirmarDescarte && <div role="group" aria-labelledby="descartar-borrador-titulo" className="mt-3 rounded-xl border border-line bg-paper p-4">
+          <p id="descartar-borrador-titulo" className="font-medium">¿Descartar este borrador?</p>
+          <p className="mt-1 text-xs text-ink-soft">Se borrarán la cédula, los nombres y el relato de este formulario. Las reseñas ya enviadas no cambian.</p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <button type="button" className="btn-secundario btn-peligro" disabled={pendiente || draft.estado === 'guardando'} onClick={() => void descartar()}>
+              {draft.estado === 'guardando' ? 'Descartando…' : 'Sí, descartar'}
+            </button>
+            <button type="button" className="btn-secundario" onClick={() => setConfirmarDescarte(false)}>Cancelar</button>
+          </div>
+        </div>}
       </div>}
       {primera && <input type="hidden" name="modo" value="registro" />}
       {personaInicial && <input type="hidden" name="personaId" value={personaInicial.personaId} />}

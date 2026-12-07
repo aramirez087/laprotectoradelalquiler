@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { guardarBorradorResena } from '@/lib/actions/borrador-resena'
+import { descartarBorradorResena, guardarBorradorResena } from '@/lib/actions/borrador-resena'
 import { datosBorrador, type EstadoBorrador } from '@/lib/borrador-resena'
 
 export function useBorradorResena(inicial: EstadoBorrador | undefined, personaId: number | null, form: RefObject<HTMLFormElement | null>) {
@@ -62,5 +62,23 @@ export function useBorradorResena(inicial: EstadoBorrador | undefined, personaId
   }
   function continuar() { if (estado !== 'conflicto') { detenido.current = false; cambio() } }
 
-  return { disponible, estado, error, cambio, guardar, pausar, continuar }
+  /** Returns the new empty-draft version, or null if the stored draft could not be cleared. */
+  async function descartar(): Promise<{ version: string | null } | null> {
+    const seguia = !detenido.current
+    pausar()
+    if (!disponible) return { version: version.current }
+    setEstado('guardando')
+    try {
+      const resultado = await descartarBorradorResena({ personaId })
+      if (resultado.version) return { version: resultado.version }
+      setError(resultado.error ?? 'No pudimos descartar el borrador. Intente de nuevo.')
+    } catch {
+      setError('No pudimos descartar el borrador. Revise su conexión e intente de nuevo.')
+    }
+    if (montado.current) setEstado('error')
+    if (seguia) detenido.current = false
+    return null
+  }
+
+  return { disponible, estado, error, cambio, guardar, pausar, continuar, descartar }
 }
