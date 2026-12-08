@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { cargarTS } from './helpers/cedula-mocks.mjs'
-import { fechaPublicada, leerElector } from '../scripts/padron-tse.mjs'
+import { fechaPublicada, leerElector, padronPorVencer } from '../scripts/padron-tse.mjs'
 
 const cedula = cargarTS('lib/cedula.ts')
 const persona = cedula.nombreDePadron('102340567', 'MARÍA DEL CARMEN', 'SOLÍS', 'MUÑOZ')
@@ -22,6 +22,16 @@ test('official date parsing and freshness reject invalid, future and old snapsho
   const hoy = Date.parse('2026-09-30T12:00:00Z')
   assert.equal(cedula.padronVigente('2026-08-31', hoy), true)
   for (const fecha of ['2026-06-30', '2026-10-01', '2026-02-31', 'invalid']) assert.equal(cedula.padronVigente(fecha, hoy), false)
+})
+
+test('the sync job warns well before lookups switch to "requiere actualización"', () => {
+  const dia = 86_400_000
+  const publicado = Date.parse('2026-09-30T00:00:00Z')
+  assert.equal(padronPorVencer('2026-09-30', publicado + 44 * dia), false)
+  assert.equal(padronPorVencer('2026-09-30', publicado + 45 * dia), true)
+  assert.equal(padronPorVencer('2026-09-30', publicado + 62 * dia), true)
+  assert.equal(cedula.padronVigente('2026-09-30', publicado + 45 * dia), true, 'the warning fires while lookups still work')
+  assert.equal(padronPorVencer('invalid', publicado), true, 'an unreadable manifest date is never silently accepted')
 })
 
 test('official CSV preserves compound given names, accents and an empty second surname', () => {

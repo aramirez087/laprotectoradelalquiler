@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createClient } from '@supabase/supabase-js'
-import { fechaPublicada, hashArchivo, prepararFragmentos, subirFragmentos, URL_FECHA, URL_PADRON } from './padron-tse.mjs'
+import { DIAS_AVISO_PADRON, fechaPublicada, hashArchivo, padronPorVencer, prepararFragmentos, subirFragmentos, URL_FECHA, URL_PADRON } from './padron-tse.mjs'
 
 const argumentos = process.argv.slice(2)
 const archivoLocal = argumentos.find(a => a.startsWith('--archivo='))?.slice(10)
@@ -40,6 +40,12 @@ try {
   if (vigente.error) throw new Error('Primero aplique la migración de verificación de cédulas.')
   if (vigente.data?.fecha_padron >= fecha) {
     console.log(`El padrón del ${vigente.data.fecha_padron} ya está publicado.`)
+    // Sin versión nueva del TSE: fallar a tiempo para que GitHub avise antes de que las consultas digan "requiere actualización".
+    if (padronPorVencer(vigente.data.fecha_padron)) {
+      console.error(`El padrón publicado tiene ${DIAS_AVISO_PADRON} días o más y el TSE no muestra una versión nueva. `
+        + 'Revise https://www.tse.go.cr/descarga_padron.html y ejecute el workflow a mano cuando aparezca.')
+      process.exitCode = 1
+    }
   } else {
     const archivo = archivoLocal ?? join(temporal, 'padron.zip')
     if (!archivoLocal) {

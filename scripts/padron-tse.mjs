@@ -9,6 +9,15 @@ const decoder = new TextDecoder('windows-1252')
 export const URL_PADRON = 'https://www.tse.go.cr/zip/padron/padron_completo.zip'
 export const URL_FECHA = 'https://www.tse.go.cr/descarga_padron.html'
 
+// La aplicación deja de autocompletar a los 62 días (padronVigente en lib/cedula.ts).
+// Avisar desde el día 45 deja más de dos semanas para actualizar a mano.
+export const DIAS_AVISO_PADRON = 45
+export function padronPorVencer(fecha, ahora = Date.now()) {
+  const tiempo = Date.parse(`${fecha}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !Number.isFinite(tiempo)) return true
+  return ahora - tiempo >= DIAS_AVISO_PADRON * 86_400_000
+}
+
 export function fechaPublicada(html) {
   const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
   const texto = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
